@@ -43,8 +43,7 @@
   "shellCart": {
     "items": "{count, plural, one {# item} other {# items}}",
     "viewCart": "View cart",
-    "firstOrderHint": "Add {amount} more to get {discount} off",
-    "firstOrderApplied": "{discount} off applied on your first order"
+    "firstOrderApplied": "Up to {cashback} cashback after your first order"
   },
   "shellTitles": {
     "checkout": "Checkout",

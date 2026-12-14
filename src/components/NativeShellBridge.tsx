@@ -63,20 +63,17 @@ export function NativeShellBridge() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname, locale]);
 
-  // First-order coupon eligibility, for the cart pill's nudge. Same endpoint
+  // First-order cashback eligibility, for the cart pill's nudge. Same endpoint
   // the cart page uses; the order API re-checks it server-side regardless.
-  const [firstOrder, setFirstOrder] = useState<{ discount: number; minOrder: number } | null>(null);
+  const [firstOrderCashback, setFirstOrderCashback] = useState<number | null>(null);
   useEffect(() => {
-    setFirstOrder(null);
+    setFirstOrderCashback(null);
     if (!currentUser || !isNativeApp()) return;
     fetch('/api/orders/first-order-eligibility', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.eligible === true) {
-          setFirstOrder({
-            discount: typeof data.discountAmount === 'number' ? data.discountAmount : 200,
-            minOrder: typeof data.minOrderValue === 'number' ? data.minOrderValue : 449,
-          });
+          setFirstOrderCashback(typeof data.cashbackMaxAmount === 'number' ? data.cashbackMaxAmount : 200);
         }
       })
       .catch(() => {});
@@ -88,11 +85,8 @@ export function NativeShellBridge() {
   useEffect(() => {
     if (!isLoaded) return;
     let hint: string | undefined;
-    if (firstOrder && itemCount > 0) {
-      const discount = formatCurrency(firstOrder.discount);
-      hint = total >= firstOrder.minOrder
-        ? t('shellCart.firstOrderApplied', { discount })
-        : t('shellCart.firstOrderHint', { amount: formatCurrency(firstOrder.minOrder - total), discount });
+    if (firstOrderCashback != null && itemCount > 0) {
+      hint = t('shellCart.firstOrderApplied', { cashback: formatCurrency(firstOrderCashback) });
     }
     postToNative({
       type: 'CART_COUNT',
@@ -102,7 +96,7 @@ export function NativeShellBridge() {
       hint,
       cta: t('shellCart.viewCart'),
     });
-  }, [itemCount, total, isLoaded, firstOrder, locale, t]);
+  }, [itemCount, total, isLoaded, firstOrderCashback, locale, t]);
 
   // The app colours its own bars to match the page (light/dark).
   useEffect(() => {

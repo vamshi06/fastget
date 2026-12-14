@@ -42,6 +42,8 @@
   "paymentDetails": "Payment Details",
   "subtotal": "Subtotal",
   "firstOrderDiscount": "First order discount",
+  "firstOrderCashback": "First-order cashback",
+  "firstOrderCashbackPending": "Amount being confirmed",
   "totalAmount": "Total Amount",
   "paymentMethodLabel": "Payment Method:",
   "paymentMethodOnline": "Online Payment (Razorpay)",

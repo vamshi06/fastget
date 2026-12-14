@@ -13,6 +13,8 @@ import { MarkReferralPaidButton } from '../../referrals/MarkReferralPaidButton';
 import { AlertTriangle, PackageX } from 'lucide-react';
 import { getAvailableStockByProductCodes } from '@/lib/products';
 import { findStockProblems, stockProblemLabel, type StockProblem } from '@/lib/order-stock';
+import { FirstOrderCashbackForm } from './FirstOrderCashbackForm';
+import { FIRST_ORDER_CASHBACK_MAX_RUPEES } from '@/lib/order-pricing';
 
 interface OrderDetailPageProps {
   params: {
@@ -160,6 +162,13 @@ export default async function OrderDetailPage({ params }: OrderDetailPageProps) 
             customerName={order.customerName}
             paidOnlineAmount={paidOnline ? order.total : undefined}
           />
+          {order.firstOrderCashbackEligible && (
+            <FirstOrderCashbackForm
+              orderId={order.id}
+              amount={order.firstOrderCashback}
+              maxAmount={FIRST_ORDER_CASHBACK_MAX_RUPEES}
+            />
+          )}
 
           {/* Customer Information */}
           <div className="card p-6">

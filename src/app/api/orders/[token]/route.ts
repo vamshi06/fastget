@@ -52,6 +52,8 @@ export async function GET(
           subtotal: order.subtotal,
           convenienceFee: order.convenienceFee,
           total: order.total,
+          firstOrderCashbackEligible: order.firstOrderCashbackEligible,
+          firstOrderCashback: order.status === 'delivered' ? order.firstOrderCashback : null,
           paymentMethod: order.paymentMethod,
           paymentStatus: order.paymentStatus,
           status: order.status,

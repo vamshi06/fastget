@@ -59,7 +59,10 @@ export async function POST(request: NextRequest) {
       logger.api('POST', '/api/orders', pricing.status, Date.now() - start);
       return NextResponse.json({ error: pricing.error }, { status: pricing.status });
     }
-    const { items: pricedItems, subtotal, convenienceFee, discount, total: serverTotal, coinsRedeemed } = pricing.priced;
+    const {
+      items: pricedItems, subtotal, convenienceFee, discount, firstOrderCashbackEligible,
+      total: serverTotal, coinsRedeemed,
+    } = pricing.priced;
 
     // Optional friend's referral code - recorded on the order for an admin to
     // pay the referrer once it's delivered. Doesn't affect the price.
@@ -89,6 +92,7 @@ export async function POST(request: NextRequest) {
       subtotal,
       convenienceFee,
       discount,
+      firstOrderCashbackEligible,
       total: serverTotal,
       paymentMethod: 'cod',
       status: 'received' as OrderStatus,
@@ -112,7 +116,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // The first-order discount and coin balance were checked at pricing time;
+    // The first-order cashback eligibility and coin balance were checked at pricing time;
     // re-check now that the order is saved so two checkouts sent together
     // can't both use them. The order is removed if either was already taken.
     // (Debit needs the saved order - coin_transactions.order_id is a FK.)
@@ -122,8 +126,8 @@ export async function POST(request: NextRequest) {
       logger.api('POST', '/api/orders', 409, Date.now() - start);
       return NextResponse.json({ error }, { status: 409 });
     };
-    if (session?.userId && discount > 0 && (await hasOtherOrder(session.userId, orderId))) {
-      return rejectOrder('first-order discount already used', 'The first-order offer has already been used. Please review your cart and try again.');
+    if (session?.userId && firstOrderCashbackEligible && (await hasOtherOrder(session.userId, orderId))) {
+      return rejectOrder('first-order cashback already claimed', 'The first-order offer has already been used. Please review your cart and try again.');
     }
     if (session?.userId && coinsRedeemed > 0 && !(await debitCoins(session.userId, coinsRedeemed, orderId))) {
       return rejectOrder('coin debit failed', 'Your coin balance has changed. Please review your cart and try again.');

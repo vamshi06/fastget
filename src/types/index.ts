@@ -99,7 +99,9 @@ export interface Order {
   items: OrderItem[];
   subtotal: number;
   convenienceFee: number;
-  discount: number; // rupees off via the first-order coupon (0 if not applied)
+  discount: number; // legacy rupees off via first-order coupon
+  firstOrderCashbackEligible?: boolean;
+  firstOrderCashback?: number | null;
   total: number;
   paymentMethod: PaymentMethod;
   paymentStatus?: string | null;

@@ -42,6 +42,8 @@
   "paymentDetails": "भुगतान विवरण",
   "subtotal": "सबटोटल",
   "firstOrderDiscount": "पहले ऑर्डर की छूट",
+  "firstOrderCashback": "पहले ऑर्डर का कैशबैक",
+  "firstOrderCashbackPending": "राशि की पुष्टि की जा रही है",
   "totalAmount": "कुल राशि",
   "paymentMethodLabel": "भुगतान का तरीका:",
   "paymentMethodOnline": "ऑनलाइन भुगतान (Razorpay)",

@@ -15,6 +15,7 @@ export interface OrderTokenData extends Partial<SiteDetails> {
   subtotal: number;
   convenienceFee: number;
   discount?: number;
+  firstOrderCashbackEligible?: boolean;
   total: number;
   userId?: string;
   coinsRedeemed?: number;

@@ -441,6 +441,16 @@ export default function OrderStatusPage() {
                   <span className="font-bold text-brand-charcoal">{isPaid ? t('totalPaid') : t('totalAmount')}</span>
                   <span className="text-xl font-black text-brand-primary">{formatCurrency(order.total)}</span>
                 </div>
+                {order.status === 'delivered' && order.firstOrderCashbackEligible && (
+                  <div className="flex justify-between text-sm text-green-700">
+                    <span>{t('firstOrderCashback')}</span>
+                    <span className="font-semibold">
+                      {order.firstOrderCashback == null
+                        ? t('firstOrderCashbackPending')
+                        : formatCurrency(order.firstOrderCashback)}
+                    </span>
+                  </div>
+                )}
               </div>
               <div className="bg-brand-fog rounded-xl p-3 text-sm border border-neutral-100">
                 <p className="text-brand-slate">

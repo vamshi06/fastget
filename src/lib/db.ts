@@ -75,6 +75,8 @@ export interface DbOrder {
   subtotal: number;
   convenience_fee: number;
   discount: number;
+  first_order_cashback_eligible?: boolean;
+  first_order_cashback?: number | null;
   total: number;
   payment_method: string;
   status: OrderStatus;
@@ -172,9 +174,13 @@ export async function initializeDatabase(): Promise<void> {
     // (Postgres backfills the default for existing rows).
     await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS status_history JSONB NOT NULL DEFAULT '[]'::jsonb`;
 
-    // Migration: add discount (first-order coupon, rupees) to orders tables
-    // created before this column existed.
+    // Migration: add the legacy first-order discount column to old orders tables.
     await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount INTEGER NOT NULL DEFAULT 0`;
+
+    // Migration: track first-order cashback eligibility and the admin-assigned
+    // amount. NULL means the amount has not been set yet.
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS first_order_cashback_eligible BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS first_order_cashback INTEGER`;
 
     // Create indexes for faster lookups
     await sql`CREATE INDEX IF NOT EXISTS idx_orders_status_token ON orders(status_token)`;
@@ -729,14 +735,16 @@ export async function createOrder(order: Order): Promise<boolean> {
     await sql`
       INSERT INTO orders (
         id, created_at, customer_name, customer_phone, site_address, landmark,
-        delivery_type, scheduled_time, items, subtotal, convenience_fee, discount, total,
+        delivery_type, scheduled_time, items, subtotal, convenience_fee, discount,
+        first_order_cashback_eligible, total,
         payment_method, status, eta, status_token, update_token, user_id, status_history,
         referral_code, referrer_user_id
       ) VALUES (
         ${order.id}, ${order.createdAt}, ${order.customerName}, ${order.customerPhone},
         ${order.siteAddress}, ${order.landmark || null}, ${order.deliveryType},
         ${order.scheduledTime || null}, ${JSON.stringify(order.items)}, ${order.subtotal},
-        ${order.convenienceFee}, ${order.discount || 0}, ${order.total}, ${order.paymentMethod}, ${order.status},
+        ${order.convenienceFee}, ${order.discount || 0}, ${order.firstOrderCashbackEligible || false},
+        ${order.total}, ${order.paymentMethod}, ${order.status},
         ${order.eta || null}, ${order.statusToken}, ${order.updateToken}, ${order.userId || null},
         ${initialHistory}, ${order.referralCode || null}, ${order.referrerUserId || null}
       )
@@ -763,13 +771,15 @@ export async function createOrder(order: Order): Promise<boolean> {
         await sql`
           INSERT INTO orders (
             id, created_at, customer_name, customer_phone, site_address, landmark,
-            delivery_type, scheduled_time, items, subtotal, convenience_fee, discount, total,
+            delivery_type, scheduled_time, items, subtotal, convenience_fee, discount,
+            first_order_cashback_eligible, total,
             payment_method, status, eta, status_token, update_token, user_id, status_history
           ) VALUES (
             ${order.id}, ${order.createdAt}, ${order.customerName}, ${order.customerPhone},
             ${order.siteAddress}, ${order.landmark || null}, ${order.deliveryType},
             ${order.scheduledTime || null}, ${JSON.stringify(order.items)}, ${order.subtotal},
-            ${order.convenienceFee}, ${order.discount || 0}, ${order.total}, ${order.paymentMethod}, ${order.status},
+            ${order.convenienceFee}, ${order.discount || 0}, ${order.firstOrderCashbackEligible || false},
+            ${order.total}, ${order.paymentMethod}, ${order.status},
             ${order.eta || null}, ${order.statusToken}, ${order.updateToken}, ${null},
             ${initialHistory}
           )
@@ -796,13 +806,15 @@ export async function createOrder(order: Order): Promise<boolean> {
         await sql`
           INSERT INTO orders (
             id, created_at, customer_name, customer_phone, site_address, landmark,
-            delivery_type, scheduled_time, items, subtotal, convenience_fee, discount, total,
+            delivery_type, scheduled_time, items, subtotal, convenience_fee, discount,
+            first_order_cashback_eligible, total,
             payment_method, status, eta, status_token, update_token, user_id, status_history
           ) VALUES (
             ${order.id}, ${order.createdAt}, ${order.customerName}, ${order.customerPhone},
             ${order.siteAddress}, ${order.landmark || null}, ${order.deliveryType},
             ${order.scheduledTime || null}, ${JSON.stringify(order.items)}, ${order.subtotal},
-            ${order.convenienceFee}, ${order.discount || 0}, ${order.total}, ${order.paymentMethod}, ${order.status},
+            ${order.convenienceFee}, ${order.discount || 0}, ${order.firstOrderCashbackEligible || false},
+            ${order.total}, ${order.paymentMethod}, ${order.status},
             ${order.eta || null}, ${order.statusToken}, ${order.updateToken}, ${order.userId || null},
             ${initialHistory}
           )
@@ -815,6 +827,28 @@ export async function createOrder(order: Order): Promise<boolean> {
       }
     }
     
+    return false;
+  }
+}
+
+/**
+ * Save the admin-assigned cashback for an eligible first order.
+ */
+export async function updateFirstOrderCashback(orderId: string, amount: number): Promise<boolean> {
+  const sql = getUnpooledClient();
+  try {
+    const result = await sql`
+      UPDATE orders
+      SET first_order_cashback = ${amount}
+      WHERE id = ${orderId} AND first_order_cashback_eligible = TRUE
+      RETURNING id
+    `;
+    return result.length > 0;
+  } catch (error) {
+    logger.error('DB', 'Failed to update first-order cashback', {
+      orderId,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return false;
   }
 }
@@ -1138,6 +1172,8 @@ function dbOrderToOrder(dbOrder: DbOrder): Order {
     subtotal: dbOrder.subtotal,
     convenienceFee: dbOrder.convenience_fee,
     discount: dbOrder.discount || 0,
+    firstOrderCashbackEligible: dbOrder.first_order_cashback_eligible || false,
+    firstOrderCashback: dbOrder.first_order_cashback ?? null,
     total: dbOrder.total,
     paymentMethod: dbOrder.payment_method as PaymentMethod,
     paymentStatus: dbOrder.payment_status ?? null,
@@ -1183,7 +1219,7 @@ export async function getOrdersByUserId(userId: string): Promise<Order[]> {
 
 /**
  * Whether a user has ever placed an order (any status) - used to gate the
- * first-order coupon. A lightweight existence check rather than fetching
+ * first-order cashback offer. A lightweight existence check rather than fetching
  * every order, since only presence/absence of a row matters here.
  */
 export async function hasUserOrderedBefore(userId: string): Promise<boolean> {
@@ -1201,7 +1237,7 @@ export async function hasUserOrderedBefore(userId: string): Promise<boolean> {
 
 /**
  * Whether the user has any order other than `orderId`. Checked right AFTER an
- * order carrying the first-order discount is saved: hasUserOrderedBefore runs
+ * order eligible for first-order cashback is saved: hasUserOrderedBefore runs
  * at pricing time, so two checkouts placed together would otherwise both get
  * the discount. Whichever saves second always sees the first; fails closed.
  */

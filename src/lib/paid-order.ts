@@ -30,7 +30,7 @@ interface RazorpayRefs {
  *
  * - Idempotent per payment: a replayed or duplicate request (both paths can
  *   fire for one payment) returns the order that already holds it.
- * - Post-payment checks: if the first-order discount or the redeemed coins
+ * - Post-payment checks: if the first-order cashback offer or redeemed coins
  *   were already used by another order, the payment is refunded and the order
  *   cancelled - the customer paid a price they're no longer entitled to.
  */
@@ -54,6 +54,7 @@ export async function createPaidOrder(orderData: OrderTokenData, rz: RazorpayRef
     subtotal: orderData.subtotal,
     convenienceFee: orderData.convenienceFee,
     discount: orderData.discount || 0,
+    firstOrderCashbackEligible: orderData.firstOrderCashbackEligible || false,
     total: orderData.total,
     paymentMethod: 'razorpay',
     status: 'received',
@@ -85,8 +86,8 @@ export async function createPaidOrder(orderData: OrderTokenData, rz: RazorpayRef
     return { ok: false, status: 502, error: 'Failed to record payment. Contact support.' };
   }
 
-  if (order.userId && order.discount > 0 && (await hasOtherOrder(order.userId, order.id))) {
-    return rejectPaidOrder(order, rz.paymentId, 'first-order discount already used',
+  if (order.userId && order.firstOrderCashbackEligible && (await hasOtherOrder(order.userId, order.id))) {
+    return rejectPaidOrder(order, rz.paymentId, 'first-order cashback already claimed',
       'The first-order offer was already used on another order, so this payment has been refunded. Please place the order again.');
   }
 

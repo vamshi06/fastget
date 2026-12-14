@@ -56,7 +56,10 @@ export async function POST(request: NextRequest) {
       logger.api('POST', '/api/payment/create-order', pricing.status, Date.now() - start);
       return NextResponse.json({ error: pricing.error }, { status: pricing.status });
     }
-    const { items: pricedItems, subtotal, convenienceFee, discount, total: serverTotal, coinsRedeemed } = pricing.priced;
+    const {
+      items: pricedItems, subtotal, convenienceFee, discount, firstOrderCashbackEligible,
+      total: serverTotal, coinsRedeemed,
+    } = pricing.priced;
 
     // Validated here, before the customer pays - verify-payment trusts the signed token.
     const referral = await resolveReferralForOrder(referralCode, session?.userId);
@@ -102,6 +105,7 @@ export async function POST(request: NextRequest) {
       subtotal,
       convenienceFee,
       discount,
+      firstOrderCashbackEligible,
       total: serverTotal,
       userId: session?.userId,
       coinsRedeemed,

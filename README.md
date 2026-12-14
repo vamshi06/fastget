@@ -40,5 +40,9 @@ npx next dev -H 0.0.0.0
 
 
 cd mobile
-npm start -- --clear   
+npx expo start --lan --clear
 ```
+
+The phone and laptop must be on the same Wi-Fi network. If Expo Go shows
+`Failed to download remote update`, update Expo Go from the Play Store/App
+Store and restart it completely, then scan the QR code again.

@@ -43,8 +43,7 @@
   "shellCart": {
     "items": "{count} आइटम",
     "viewCart": "कार्ट देखें",
-    "firstOrderHint": "{discount} की छूट पाने के लिए {amount} और जोड़ें",
-    "firstOrderApplied": "पहले ऑर्डर पर {discount} की छूट लागू"
+    "firstOrderApplied": "पहले ऑर्डर पर अधिकतम {cashback} कैशबैक"
   },
   "shellTitles": {
     "checkout": "चेकआउट",

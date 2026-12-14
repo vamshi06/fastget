@@ -47,8 +47,7 @@ export default function CartPage() {
   const [confirmClear, setConfirmClear] = useState(false);
 
   const [firstOrderEligible, setFirstOrderEligible] = useState(false);
-  const [firstOrderDiscountAmount, setFirstOrderDiscountAmount] = useState(200);
-  const [firstOrderMinOrder, setFirstOrderMinOrder] = useState(449);
+  const [firstOrderCashbackMax, setFirstOrderCashbackMax] = useState(200);
 
   // Once per visit, after the saved cart has loaded.
   const viewTracked = useRef(false);
@@ -58,8 +57,7 @@ export default function CartPage() {
     track('cart_viewed', { item_count: state.items.length, cart_value: getSubtotal() });
   }, [isLoaded, state.items.length, getSubtotal]);
 
-  // Fetch whether the user still qualifies for the first-order coupon (for
-  // preview only - the checkout/order APIs always re-validate this server-side).
+  // Fetch whether the user still qualifies for first-order cashback.
   useEffect(() => {
     if (!currentUser) return;
     fetch('/api/orders/first-order-eligibility', { cache: 'no-store' })
@@ -67,18 +65,12 @@ export default function CartPage() {
       .then((data) => {
         if (!data) return;
         if (typeof data.eligible === 'boolean') setFirstOrderEligible(data.eligible);
-        if (typeof data.discountAmount === 'number') setFirstOrderDiscountAmount(data.discountAmount);
-        if (typeof data.minOrderValue === 'number') setFirstOrderMinOrder(data.minOrderValue);
+        if (typeof data.cashbackMaxAmount === 'number') setFirstOrderCashbackMax(data.cashbackMaxAmount);
       })
       .catch(() => {});
   }, [currentUser]);
 
-  const firstOrderDiscount =
-    firstOrderEligible && getTotal() >= firstOrderMinOrder
-      ? Math.min(firstOrderDiscountAmount, getTotal())
-      : 0;
-
-  const maxRedeemable = Math.min(coinBalance, getTotal() - firstOrderDiscount);
+  const maxRedeemable = Math.min(coinBalance, getTotal());
   const coinDiscount = redeemCoins ? Math.min(coinsToRedeem, maxRedeemable) : 0;
 
   const handleRemove = (item: CartItem) => {
@@ -294,25 +286,9 @@ export default function CartPage() {
                 {firstOrderEligible && (
                   <div className="flex items-start gap-2 p-3 bg-primary-50 border border-primary-200 rounded-xl">
                     <Tag className="w-4 h-4 text-brand-primary flex-shrink-0 mt-0.5" />
-                    {firstOrderDiscount > 0 ? (
-                      <p className="text-xs text-brand-charcoal">
-                        <span className="font-bold">{t('firstOrderCouponApplied')}</span> {t('firstOrderCouponOff', { amount: formatCurrency(firstOrderDiscountAmount) })}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-brand-charcoal">
-                        {t('firstOrderUnlockHint', {
-                          amount: formatCurrency(Math.max(0, firstOrderMinOrder - getTotal())),
-                          discount: formatCurrency(firstOrderDiscountAmount),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {firstOrderDiscount > 0 && (
-                  <div className="flex justify-between text-sm text-green-700">
-                    <span>{t('firstOrderDiscount')}</span>
-                    <span className="font-medium">−{formatCurrency(firstOrderDiscount)}</span>
+                    <p className="text-xs text-brand-charcoal">
+                      {t('firstOrderCashbackAvailable', { amount: formatCurrency(firstOrderCashbackMax) })}
+                    </p>
                   </div>
                 )}
 
@@ -362,7 +338,7 @@ export default function CartPage() {
                 <div className="border-t border-neutral-100 pt-3">
                   <div className="flex justify-between font-black text-brand-charcoal">
                     <span>{t('total')}</span>
-                    <span className="text-xl">{formatCurrency(getTotal() - firstOrderDiscount - coinDiscount)}</span>
+                    <span className="text-xl">{formatCurrency(getTotal() - coinDiscount)}</span>
                   </div>
                 </div>
               </div>
@@ -399,7 +375,7 @@ export default function CartPage() {
         <Link href="/checkout" className="btn-primary w-full h-12 text-base justify-between px-4">
           <span className="flex flex-col items-start leading-tight">
             <span className="text-[11px] font-medium opacity-85">{t('total')}</span>
-            <span className="font-black">{formatCurrency(getTotal() - firstOrderDiscount - coinDiscount)}</span>
+            <span className="font-black">{formatCurrency(getTotal() - coinDiscount)}</span>
           </span>
           <span className="flex items-center gap-1.5">
             {t('proceedToCheckout')}

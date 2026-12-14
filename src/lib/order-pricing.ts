@@ -26,10 +26,8 @@ const MAX_QTY_PER_ITEM = 1000;
 // Must stay in sync with CartContext.FLASH_SALE_QTY_PER_ORDER (client cart).
 export const FLASH_SALE_QTY_PER_ORDER = 1;
 
-// First-order coupon: ₹200 off a logged-in customer's very first order, once
-// it's worth at least ₹449 (pre-discount, i.e. subtotal + convenience fee).
-export const FIRST_ORDER_DISCOUNT_RUPEES = 200;
-export const FIRST_ORDER_MIN_ORDER_RUPEES = 449;
+// First-order cashback: up to ₹200 on a logged-in customer's first order.
+export const FIRST_ORDER_CASHBACK_MAX_RUPEES = 200;
 
 export interface IncomingCartItem {
   product?: { id?: unknown; name?: unknown; price?: unknown };
@@ -40,8 +38,9 @@ export interface PricedOrder {
   items: OrderItem[]; // line items with server-authoritative unit prices (rupees)
   subtotal: number; // rupees
   convenienceFee: number; // rupees
-  discount: number; // rupees, first-order coupon (0 if not applied)
-  total: number; // rupees, after discount and coin redemption
+  discount: number; // rupees, kept for legacy order compatibility (0 for new orders)
+  firstOrderCashbackEligible: boolean;
+  total: number; // rupees, after coin redemption
   coinsRedeemed: number; // coins actually applied (may be less than requested)
   coinDiscount: number; // rupees, 1 coin = ₹1
 }
@@ -161,17 +160,16 @@ export async function priceOrderFromCatalog(
     return { ok: false, status: 400, error: 'Invalid order total' };
   }
 
-  // First-order coupon - like coins, it never applies to guest (unattributed)
-  // orders since eligibility depends on stable order history tied to a user.
+  // First-order cashback eligibility - it never applies to guest orders.
   // Re-checked here against the DB on every price, never trusted from the client.
-  let discount = 0;
-  if (userId && preDiscountTotal >= FIRST_ORDER_MIN_ORDER_RUPEES) {
+  let firstOrderCashbackEligible = false;
+  if (userId) {
     const orderedBefore = await hasUserOrderedBefore(userId);
     if (!orderedBefore) {
-      discount = Math.min(FIRST_ORDER_DISCOUNT_RUPEES, preDiscountTotal);
+      firstOrderCashbackEligible = true;
     }
   }
-  const postDiscountTotal = preDiscountTotal - discount;
+  const discount = 0;
 
   // Coins never apply to guest (unattributed) orders - there's no stable
   // identity to hold a balance against. Balance is always re-fetched from the
@@ -182,10 +180,10 @@ export async function priceOrderFromCatalog(
       return { ok: false, status: 400, error: 'Invalid coin redemption amount' };
     }
     const balance = await getCoinBalance(userId);
-    coinsRedeemed = Math.min(coinsToRedeem, balance, postDiscountTotal);
+    coinsRedeemed = Math.min(coinsToRedeem, balance, preDiscountTotal);
   }
   const coinDiscount = coinsRedeemed; // 1 coin = ₹1
-  const total = postDiscountTotal - coinDiscount;
+  const total = preDiscountTotal - coinDiscount;
 
   if (typeof clientTotal === 'number' && Math.round(clientTotal) !== total) {
     logger.warn('Pricing', 'Client total mismatch - rejecting order', {
@@ -199,5 +197,8 @@ export async function priceOrderFromCatalog(
     };
   }
 
-  return { ok: true, priced: { items, subtotal, convenienceFee, discount, total, coinsRedeemed, coinDiscount } };
+  return {
+    ok: true,
+    priced: { items, subtotal, convenienceFee, discount, firstOrderCashbackEligible, total, coinsRedeemed, coinDiscount },
+  };
 }

@@ -8,7 +8,7 @@ import { Banknote, Coins, Gift, Truck, Zap } from 'lucide-react';
  *                  remove this if a delivery charge is ever introduced
  *   delivery   - the 60-min promise used across the site
  *   cod        - cash on delivery at checkout
- *   firstOrder - order-pricing FIRST_ORDER_DISCOUNT_RUPEES
+ *   firstOrder - order-pricing FIRST_ORDER_CASHBACK_MAX_RUPEES
  *   coins      - db.ts credits 5% of the order total on delivery
  */
 export async function TrustStrip() {

@@ -85,20 +85,10 @@ function CheckoutPageContent() {
   const errorRef = useRef<HTMLDivElement>(null);
 
   const [firstOrderEligible, setFirstOrderEligible] = useState(false);
-  const [firstOrderDiscountAmount, setFirstOrderDiscountAmount] = useState(200);
-  const [firstOrderMinOrder, setFirstOrderMinOrder] = useState(449);
+  const [firstOrderCashbackMax, setFirstOrderCashbackMax] = useState(200);
 
-  // Display-only preview of the first-order coupon - the server always
-  // recomputes and re-validates this from scratch in priceOrderFromCatalog.
-  const firstOrderDiscount =
-    firstOrderEligible && getTotal() >= firstOrderMinOrder
-      ? Math.min(firstOrderDiscountAmount, getTotal())
-      : 0;
-
-  // How many coins can actually be applied - capped by both balance and the
-  // order's own value after the coupon (server re-validates both; this is
-  // just for display).
-  const maxRedeemable = Math.min(coinBalance, getTotal() - firstOrderDiscount);
+  // Cashback is awarded after delivery and never reduces the checkout total.
+  const maxRedeemable = Math.min(coinBalance, getTotal());
   const coinDiscount = redeemCoins ? Math.min(coinsToRedeem, maxRedeemable) : 0;
 
   // Friend's referral code - doesn't change the price, it's recorded on the
@@ -271,7 +261,7 @@ function CheckoutPageContent() {
     }));
   };
 
-  // Fetch whether the user still qualifies for the first-order coupon.
+  // Fetch whether the user still qualifies for first-order cashback.
   useEffect(() => {
     if (!currentUser) return;
     fetch('/api/orders/first-order-eligibility', { cache: 'no-store' })
@@ -279,8 +269,7 @@ function CheckoutPageContent() {
       .then((data) => {
         if (!data) return;
         if (typeof data.eligible === 'boolean') setFirstOrderEligible(data.eligible);
-        if (typeof data.discountAmount === 'number') setFirstOrderDiscountAmount(data.discountAmount);
-        if (typeof data.minOrderValue === 'number') setFirstOrderMinOrder(data.minOrderValue);
+        if (typeof data.cashbackMaxAmount === 'number') setFirstOrderCashbackMax(data.cashbackMaxAmount);
       })
       .catch(() => {});
   }, [currentUser]);
@@ -371,10 +360,10 @@ function CheckoutPageContent() {
   const trackOrderPlaced = (method: PaymentMethod) => {
     track('order_placed', {
       payment_method: method,
-      total: getTotal() - firstOrderDiscount - coinDiscount,
+      total: getTotal() - coinDiscount,
       item_count: state.items.length,
       delivery_type: formData.deliveryType,
-      first_order_discount: firstOrderDiscount,
+      first_order_cashback_eligible: firstOrderEligible,
       coins_used: coinDiscount,
       referral_applied: Boolean(appliedReferral),
     });
@@ -391,7 +380,7 @@ function CheckoutPageContent() {
           items: state.items,
           subtotal: getSubtotal(),
           convenienceFee: getConvenienceFee(),
-          total: getTotal() - firstOrderDiscount - coinDiscount,
+          total: getTotal() - coinDiscount,
           coinsToRedeem: coinDiscount,
           referralCode: appliedReferral || undefined,
         }),
@@ -438,7 +427,7 @@ function CheckoutPageContent() {
       return;
     }
 
-    if (firstOrderDiscount + coinDiscount >= getTotal()) {
+    if (coinDiscount >= getTotal()) {
       setError(t('errorFullyCovered'));
       return;
     }
@@ -456,7 +445,7 @@ function CheckoutPageContent() {
           items: state.items,
           subtotal: getSubtotal(),
           convenienceFee: getConvenienceFee(),
-          total: getTotal() - firstOrderDiscount - coinDiscount,
+          total: getTotal() - coinDiscount,
           coinsToRedeem: coinDiscount,
           referralCode: appliedReferral || undefined,
           currency: 'INR',
@@ -537,7 +526,7 @@ function CheckoutPageContent() {
     }
   };
 
-  const payableTotal = getTotal() - firstOrderDiscount - coinDiscount;
+  const payableTotal = getTotal() - coinDiscount;
 
   // The total is on the button itself, so it's visible at the moment of paying.
   const submitButton = (className: string) => (
@@ -1124,25 +1113,9 @@ function CheckoutPageContent() {
                 {firstOrderEligible && (
                   <div className="flex items-start gap-2 p-3 bg-primary-50 border border-primary-200 rounded-xl">
                     <Tag className="w-4 h-4 text-brand-primary flex-shrink-0 mt-0.5" />
-                    {firstOrderDiscount > 0 ? (
-                      <p className="text-xs text-brand-charcoal">
-                        <span className="font-bold">{t('firstOrderCouponApplied')}</span> {t('firstOrderCouponOff', { amount: formatCurrency(firstOrderDiscountAmount) })}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-brand-charcoal">
-                        {t('firstOrderUnlockHint', {
-                          amount: formatCurrency(Math.max(0, firstOrderMinOrder - getTotal())),
-                          discount: formatCurrency(firstOrderDiscountAmount),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {firstOrderDiscount > 0 && (
-                  <div className="flex justify-between text-sm text-green-700">
-                    <span>{t('firstOrderDiscount')}</span>
-                    <span className="font-medium">−{formatCurrency(firstOrderDiscount)}</span>
+                    <p className="text-xs text-brand-charcoal">
+                      {t('firstOrderCashbackAvailable', { amount: formatCurrency(firstOrderCashbackMax) })}
+                    </p>
                   </div>
                 )}
 
@@ -1239,7 +1212,7 @@ function CheckoutPageContent() {
                 <div className="border-t border-neutral-100 pt-3">
                   <div className="flex justify-between font-black text-brand-charcoal">
                     <span>{t('total')}</span>
-                    <span className="text-xl">{formatCurrency(getTotal() - firstOrderDiscount - coinDiscount)}</span>
+                    <span className="text-xl">{formatCurrency(getTotal() - coinDiscount)}</span>
                   </div>
                 </div>
               </div>
