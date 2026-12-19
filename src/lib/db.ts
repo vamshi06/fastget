@@ -1300,7 +1300,7 @@ export async function hasNonCancelledOrder(userId: string): Promise<boolean> {
 
 /**
  * Cancel an order by its public statusToken (customer-facing).
- * Only allowed from 'received' or 'eta_assigned' - not once out for delivery.
+ * Only allowed before an ETA has been assigned.
  * Uses optimistic locking (WHERE status = currentStatus) to prevent race conditions.
  */
 export async function cancelOrderByStatusToken(
@@ -1319,7 +1319,6 @@ export async function cancelOrderByStatusToken(
     }
 
     const row = rows[0] as { id: string; status: OrderStatus };
-    const cancellableStatuses: OrderStatus[] = ['received', 'eta_assigned'];
 
     if (row.status === 'cancelled') {
       return { cancelled: false, reason: 'Order is already cancelled' };
@@ -1327,8 +1326,8 @@ export async function cancelOrderByStatusToken(
     if (row.status === 'delivered') {
       return { cancelled: false, reason: 'Delivered orders cannot be cancelled' };
     }
-    if (!cancellableStatuses.includes(row.status)) {
-      return { cancelled: false, reason: 'Order cannot be cancelled once it is out for delivery' };
+    if (row.status !== 'received') {
+      return { cancelled: false, reason: 'Order cannot be cancelled after an ETA has been assigned' };
     }
 
     const historyAppend = JSON.stringify([{ status: 'cancelled', timestamp: new Date().toISOString() }]);

@@ -15,7 +15,7 @@ export async function POST(
         ? 404
         : result.reason === 'Order is already cancelled' || result.reason === 'Delivered orders cannot be cancelled'
           ? 409
-          : result.reason === 'Order cannot be cancelled once it is out for delivery'
+          : result.reason === 'Order cannot be cancelled after an ETA has been assigned'
             ? 422
             : 500;
     return NextResponse.json({ success: false, error: result.reason }, { status });

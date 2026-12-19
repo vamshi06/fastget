@@ -153,8 +153,7 @@ export default function OrderStatusPage() {
     }
   };
 
-  const isCancellable =
-    order?.status === 'received' || order?.status === 'eta_assigned';
+  const isCancellable = order?.status === 'received';
 
   if (loading) {
     return (
