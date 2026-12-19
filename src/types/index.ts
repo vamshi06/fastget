@@ -254,8 +254,9 @@ export interface WishlistItem {
 // ============================================================================
 
 export type CoinTransactionReason =
-  | 'order_delivered'   // 5% of order total, credited when the order is marked delivered
-  | 'redemption'        // spent at checkout, 1 coin = ₹1 off
+  | 'order_delivered'   // order total, credited when the order is marked delivered
+  | 'redemption'        // legacy checkout redemption
+  | 'product_redemption' // spent to redeem a product
   | 'redemption_refund' // a redemption is refunded if its order is later cancelled
   | 'admin_adjustment'; // manual correction by an admin
 

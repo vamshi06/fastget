@@ -6,7 +6,7 @@ import {
   formatPhoneNumber,
   validateOrderForm,
 } from '@/lib/utils';
-import { createOrder, debitCoins, hasOtherOrder } from '@/lib/db';
+import { createOrder, hasOtherOrder } from '@/lib/db';
 import { deleteOrder } from '@/lib/payment-db';
 import { getSession } from '@/lib/auth';
 import { priceOrderFromCatalog } from '@/lib/order-pricing';
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
-    const { items, total, coinsToRedeem } = body;
+    const { items, total } = body;
 
     // Attribute the order to the logged-in user via the verified session cookie
     // (never the request body - IDOR fix, consistent with C3). Guests get an
@@ -52,7 +52,6 @@ export async function POST(request: NextRequest) {
       items,
       typeof total === 'number' ? total : undefined,
       session?.userId,
-      typeof coinsToRedeem === 'number' ? coinsToRedeem : undefined,
     );
     if (!pricing.ok) {
       logger.warn('API', 'POST /api/orders - pricing rejected', { reason: pricing.error });
@@ -61,7 +60,7 @@ export async function POST(request: NextRequest) {
     }
     const {
       items: pricedItems, subtotal, convenienceFee, discount, firstOrderCashbackEligible,
-      total: serverTotal, coinsRedeemed,
+      total: serverTotal,
     } = pricing.priced;
 
     // Optional friend's referral code - recorded on the order for an admin to
@@ -129,10 +128,6 @@ export async function POST(request: NextRequest) {
     if (session?.userId && firstOrderCashbackEligible && (await hasOtherOrder(session.userId, orderId))) {
       return rejectOrder('first-order cashback already claimed', 'The first-order offer has already been used. Please review your cart and try again.');
     }
-    if (session?.userId && coinsRedeemed > 0 && !(await debitCoins(session.userId, coinsRedeemed, orderId))) {
-      return rejectOrder('coin debit failed', 'Your coin balance has changed. Please review your cart and try again.');
-    }
-
     logger.info('Orders', 'Order created', { orderId, itemCount: order.items.length, total: order.total, deliveryType: order.deliveryType });
 
     // Best-effort staff alert (Telegram + email) - never blocks/fails the order response.

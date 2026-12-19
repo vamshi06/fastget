@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { currency = 'INR', items, total, coinsToRedeem, referralCode, ...formFields } = body;
+    const { currency = 'INR', items, total, referralCode, ...formFields } = body;
 
     // Only INR is supported; reject anything else before it reaches Razorpay.
     if (currency !== 'INR') {
@@ -49,7 +49,6 @@ export async function POST(request: NextRequest) {
       items,
       typeof total === 'number' ? total : undefined,
       session?.userId,
-      typeof coinsToRedeem === 'number' ? coinsToRedeem : undefined,
     );
     if (!pricing.ok) {
       logger.warn('Payment', 'create-order - pricing rejected', { reason: pricing.error });
@@ -58,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
     const {
       items: pricedItems, subtotal, convenienceFee, discount, firstOrderCashbackEligible,
-      total: serverTotal, coinsRedeemed,
+      total: serverTotal,
     } = pricing.priced;
 
     // Validated here, before the customer pays - verify-payment trusts the signed token.
@@ -69,12 +68,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: referral.error }, { status: 400 });
     }
 
-    // Razorpay can't process a zero-amount payment - an order fully covered by
-    // coins has nothing left to pay online, so it must go through COD instead.
     if (serverTotal <= 0) {
       logger.api('POST', '/api/payment/create-order', 400, Date.now() - start);
       return NextResponse.json(
-        { error: 'Your order is fully covered by coins. Please select Cash on Delivery to place it.' },
+        { error: 'Order total must be greater than zero.' },
         { status: 400 },
       );
     }
@@ -108,7 +105,6 @@ export async function POST(request: NextRequest) {
       firstOrderCashbackEligible,
       total: serverTotal,
       userId: session?.userId,
-      coinsRedeemed,
       referralCode: referral.code,
       referrerUserId: referral.referrerId,
       ...readSiteDetails(formFields),

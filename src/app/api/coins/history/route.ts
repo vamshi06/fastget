@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/auth';
-import { getCoinBalance, getCoinTransactions } from '@/lib/db';
+import { getCoinBalance, getCoinProductRedemptionsForUser, getCoinTransactions } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -16,11 +16,12 @@ export async function GET() {
   if ('response' in auth) return auth.response;
 
   try {
-    const [balance, transactions] = await Promise.all([
+    const [balance, transactions, redemptions] = await Promise.all([
       getCoinBalance(auth.session.userId),
       getCoinTransactions(auth.session.userId),
+      getCoinProductRedemptionsForUser(auth.session.userId),
     ]);
-    return NextResponse.json({ balance, transactions });
+    return NextResponse.json({ balance, transactions, redemptions });
   } catch (error) {
     logger.error('API', 'GET /api/coins/history - unhandled error', {
       error: error instanceof Error ? error.message : String(error),

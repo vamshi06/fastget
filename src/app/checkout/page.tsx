@@ -13,7 +13,7 @@ import { haptic } from '@/lib/native-bridge';
 import { track } from '@/lib/analytics';
 import { formatCurrency, validateOrderFormCode, formatPhoneNumber, estimateDeliveryTime, ORDER_FORM_ERRORS, OrderFormErrorCode } from '@/lib/utils';
 import { isServiceablePincode, isValidGstin } from '@/lib/service-area';
-import { MapPin, Phone, User, Clock, Calendar, AlertCircle, ChevronRight, Package, ShieldCheck, Zap, ArrowRight, ClipboardList, Home, Briefcase, MoreHorizontal, ChevronDown, ChevronUp, PenLine, Wallet, Banknote, Coins, Tag, Gift, ShoppingBag, LocateFixed, CheckCircle2, FileText, Loader2 } from 'lucide-react';
+import { MapPin, Phone, User, Clock, Calendar, AlertCircle, ChevronRight, Package, ShieldCheck, Zap, ArrowRight, ClipboardList, Home, Briefcase, MoreHorizontal, ChevronDown, ChevronUp, PenLine, Wallet, Banknote, Tag, Gift, ShoppingBag, LocateFixed, CheckCircle2, FileText, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { UserAddress, AddressType, PaymentMethod } from '@/types';
 
@@ -61,11 +61,6 @@ function CheckoutPageContent() {
     clearCart,
     isLoaded,
     getLineBreakdown,
-    coinBalance,
-    redeemCoins,
-    setRedeemCoins,
-    coinsToRedeem,
-    setCoinsToRedeem,
   } = useCart();
   const { currentUser } = useUser();
   const { showToast } = useToast();
@@ -86,10 +81,6 @@ function CheckoutPageContent() {
 
   const [firstOrderEligible, setFirstOrderEligible] = useState(false);
   const [firstOrderCashbackMax, setFirstOrderCashbackMax] = useState(200);
-
-  // Cashback is awarded after delivery and never reduces the checkout total.
-  const maxRedeemable = Math.min(coinBalance, getTotal());
-  const coinDiscount = redeemCoins ? Math.min(coinsToRedeem, maxRedeemable) : 0;
 
   // Friend's referral code - doesn't change the price, it's recorded on the
   // order so the referrer can be paid once it's delivered. The order APIs
@@ -360,11 +351,10 @@ function CheckoutPageContent() {
   const trackOrderPlaced = (method: PaymentMethod) => {
     track('order_placed', {
       payment_method: method,
-      total: getTotal() - coinDiscount,
+      total: getTotal(),
       item_count: state.items.length,
       delivery_type: formData.deliveryType,
       first_order_cashback_eligible: firstOrderEligible,
-      coins_used: coinDiscount,
       referral_applied: Boolean(appliedReferral),
     });
   };
@@ -380,8 +370,7 @@ function CheckoutPageContent() {
           items: state.items,
           subtotal: getSubtotal(),
           convenienceFee: getConvenienceFee(),
-          total: getTotal() - coinDiscount,
-          coinsToRedeem: coinDiscount,
+          total: getTotal(),
           referralCode: appliedReferral || undefined,
         }),
       });
@@ -427,11 +416,6 @@ function CheckoutPageContent() {
       return;
     }
 
-    if (coinDiscount >= getTotal()) {
-      setError(t('errorFullyCovered'));
-      return;
-    }
-
     setIsSubmitting(true);
     setPaymentState('processing');
 
@@ -445,8 +429,7 @@ function CheckoutPageContent() {
           items: state.items,
           subtotal: getSubtotal(),
           convenienceFee: getConvenienceFee(),
-          total: getTotal() - coinDiscount,
-          coinsToRedeem: coinDiscount,
+          total: getTotal(),
           referralCode: appliedReferral || undefined,
           currency: 'INR',
           userId: currentUser?.id,
@@ -526,7 +509,7 @@ function CheckoutPageContent() {
     }
   };
 
-  const payableTotal = getTotal() - coinDiscount;
+  const payableTotal = getTotal();
 
   // The total is on the button itself, so it's visible at the moment of paying.
   const submitButton = (className: string) => (
@@ -1119,49 +1102,6 @@ function CheckoutPageContent() {
                   </div>
                 )}
 
-                {maxRedeemable > 0 && (
-                  <div className="border-t border-neutral-100 pt-3 space-y-2">
-                    <label className="flex items-center justify-between cursor-pointer select-none">
-                      <span className="flex items-center gap-1.5 text-sm text-brand-charcoal font-medium">
-                        <Coins className="w-4 h-4 text-brand-primary" />
-                        {t('useCoins', { balance: coinBalance })}
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={redeemCoins}
-                        onChange={(e) => {
-                          setRedeemCoins(e.target.checked);
-                          if (e.target.checked) setCoinsToRedeem(maxRedeemable);
-                        }}
-                        className="w-4 h-4 accent-brand-primary"
-                      />
-                    </label>
-                    {redeemCoins && (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={maxRedeemable}
-                          value={Math.min(coinsToRedeem, maxRedeemable)}
-                          onChange={(e) => {
-                            const v = Math.round(Number(e.target.value) || 0);
-                            setCoinsToRedeem(Math.max(0, Math.min(maxRedeemable, v)));
-                          }}
-                          className="w-24 px-2.5 py-1.5 border border-neutral-200 rounded-lg text-sm text-brand-charcoal focus:outline-none focus:ring-2 focus:ring-brand-primary/25 focus:border-brand-primary"
-                        />
-                        <span className="text-xs text-brand-slate">{t('coinsHint', { amount: formatCurrency(coinDiscount), max: maxRedeemable })}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {coinDiscount > 0 && (
-                  <div className="flex justify-between text-sm text-green-700">
-                    <span>{t('coinsDiscount')}</span>
-                    <span className="font-medium">−{formatCurrency(coinDiscount)}</span>
-                  </div>
-                )}
-
                 <div className="border-t border-neutral-100 pt-3">
                   <p className="flex items-center gap-1.5 text-sm text-brand-charcoal font-medium mb-2">
                     <Gift className="w-4 h-4 text-brand-primary" />
@@ -1212,7 +1152,7 @@ function CheckoutPageContent() {
                 <div className="border-t border-neutral-100 pt-3">
                   <div className="flex justify-between font-black text-brand-charcoal">
                     <span>{t('total')}</span>
-                    <span className="text-xl">{formatCurrency(getTotal() - coinDiscount)}</span>
+                    <span className="text-xl">{formatCurrency(getTotal())}</span>
                   </div>
                 </div>
               </div>

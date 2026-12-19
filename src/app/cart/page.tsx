@@ -11,7 +11,7 @@ import { formatCurrency } from '@/lib/utils';
 import { haptic } from '@/lib/native-bridge';
 import { track } from '@/lib/analytics';
 import { ProductSection } from '@/components/home/ProductSection';
-import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, Package, Loader2, Tag, Coins } from 'lucide-react';
+import { ShoppingCart, Trash2, Plus, Minus, ArrowRight, Package, Loader2, Tag } from 'lucide-react';
 import { ConfirmDeleteModal } from '@/components/ConfirmDeleteModal';
 import { QuantityInput } from '@/components/QuantityInput';
 
@@ -30,11 +30,6 @@ export default function CartPage() {
     getLineTotal,
     getLineBreakdown,
     getPreDiscountSubtotal,
-    coinBalance,
-    redeemCoins,
-    setRedeemCoins,
-    coinsToRedeem,
-    setCoinsToRedeem,
   } = useCart();
   const { currentUser } = useUser();
   const { showToast } = useToast();
@@ -69,9 +64,6 @@ export default function CartPage() {
       })
       .catch(() => {});
   }, [currentUser]);
-
-  const maxRedeemable = Math.min(coinBalance, getTotal());
-  const coinDiscount = redeemCoins ? Math.min(coinsToRedeem, maxRedeemable) : 0;
 
   const handleRemove = (item: CartItem) => {
     setRemovingId(item.product.id);
@@ -292,53 +284,10 @@ export default function CartPage() {
                   </div>
                 )}
 
-                {maxRedeemable > 0 && (
-                  <div className="border-t border-neutral-100 pt-3 space-y-2">
-                    <label className="flex items-center justify-between cursor-pointer select-none">
-                      <span className="flex items-center gap-1.5 text-sm text-brand-charcoal font-medium">
-                        <Coins className="w-4 h-4 text-brand-primary" />
-                        {t('useCoins', { balance: coinBalance })}
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={redeemCoins}
-                        onChange={(e) => {
-                          setRedeemCoins(e.target.checked);
-                          if (e.target.checked) setCoinsToRedeem(maxRedeemable);
-                        }}
-                        className="w-4 h-4 accent-brand-primary"
-                      />
-                    </label>
-                    {redeemCoins && (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          min={0}
-                          max={maxRedeemable}
-                          value={Math.min(coinsToRedeem, maxRedeemable)}
-                          onChange={(e) => {
-                            const v = Math.round(Number(e.target.value) || 0);
-                            setCoinsToRedeem(Math.max(0, Math.min(maxRedeemable, v)));
-                          }}
-                          className="w-24 px-2.5 py-1.5 border border-neutral-200 rounded-lg text-sm text-brand-charcoal focus:outline-none focus:ring-2 focus:ring-brand-primary/25 focus:border-brand-primary"
-                        />
-                        <span className="text-xs text-brand-slate">{t('coinsHint', { amount: formatCurrency(coinDiscount), max: maxRedeemable })}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {coinDiscount > 0 && (
-                  <div className="flex justify-between text-sm text-green-700">
-                    <span>{t('coinsDiscount')}</span>
-                    <span className="font-medium">−{formatCurrency(coinDiscount)}</span>
-                  </div>
-                )}
-
                 <div className="border-t border-neutral-100 pt-3">
                   <div className="flex justify-between font-black text-brand-charcoal">
                     <span>{t('total')}</span>
-                    <span className="text-xl">{formatCurrency(getTotal() - coinDiscount)}</span>
+                    <span className="text-xl">{formatCurrency(getTotal())}</span>
                   </div>
                 </div>
               </div>
@@ -375,7 +324,7 @@ export default function CartPage() {
         <Link href="/checkout" className="btn-primary w-full h-12 text-base justify-between px-4">
           <span className="flex flex-col items-start leading-tight">
             <span className="text-[11px] font-medium opacity-85">{t('total')}</span>
-            <span className="font-black">{formatCurrency(getTotal() - coinDiscount)}</span>
+            <span className="font-black">{formatCurrency(getTotal())}</span>
           </span>
           <span className="flex items-center gap-1.5">
             {t('proceedToCheckout')}

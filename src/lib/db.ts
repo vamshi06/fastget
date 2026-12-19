@@ -662,17 +662,48 @@ export async function initializeCoinsTable(): Promise<void> {
         user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
         amount INTEGER NOT NULL,
-        reason VARCHAR(30) NOT NULL CHECK (reason IN ('order_delivered', 'redemption', 'redemption_refund', 'admin_adjustment')),
+        reason VARCHAR(30) NOT NULL CHECK (reason IN ('order_delivered', 'redemption', 'product_redemption', 'redemption_refund', 'admin_adjustment')),
         created_by UUID REFERENCES users(id),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       )
     `;
+    await sql`ALTER TABLE coin_transactions DROP CONSTRAINT IF EXISTS coin_transactions_reason_check`;
+    await sql`
+      ALTER TABLE coin_transactions
+      ADD CONSTRAINT coin_transactions_reason_check
+      CHECK (reason IN ('order_delivered', 'redemption', 'product_redemption', 'redemption_refund', 'admin_adjustment'))
+    `;
+    await sql`ALTER TABLE coin_transactions ADD COLUMN IF NOT EXISTS note TEXT`;
     await sql`CREATE INDEX IF NOT EXISTS idx_coin_transactions_user ON coin_transactions(user_id, created_at DESC)`;
     // One earn-credit and one refund per order - guards against double-crediting on retry.
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_coin_tx_order_delivered ON coin_transactions(order_id) WHERE reason = 'order_delivered'`;
     await sql`CREATE UNIQUE INDEX IF NOT EXISTS uq_coin_tx_order_refund ON coin_transactions(order_id) WHERE reason = 'redemption_refund'`;
 
     await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS coin_balance INTEGER NOT NULL DEFAULT 0`;
+    await sql`
+      CREATE TABLE IF NOT EXISTS coin_reward_products (
+        product_code VARCHAR(64) PRIMARY KEY,
+        product_name VARCHAR(200) NOT NULL,
+        image_url TEXT,
+        coin_cost INTEGER NOT NULL CHECK (coin_cost > 0),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )
+    `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS coin_redemptions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        product_code VARCHAR(64) NOT NULL,
+        product_name VARCHAR(200) NOT NULL,
+        coin_cost INTEGER NOT NULL CHECK (coin_cost > 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'fulfilled', 'cancelled')),
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        handled_at TIMESTAMP WITH TIME ZONE,
+        handled_by UUID REFERENCES users(id)
+      )
+    `;
+    await sql`CREATE INDEX IF NOT EXISTS idx_coin_redemptions_status_created ON coin_redemptions(status, created_at DESC)`;
 
     logger.info('DB', 'Coins table initialized successfully');
   } catch (error) {
@@ -946,7 +977,7 @@ export async function updateOrderStatus(
     // the primary effect). Guest orders (no userId) don't participate.
     if (currentOrder.userId) {
       if (newStatus === 'delivered') {
-        const coinsEarned = Math.round(currentOrder.total * 0.05);
+        const coinsEarned = Math.max(0, Math.round(currentOrder.total));
         if (coinsEarned > 0) {
           await creditCoins(currentOrder.userId, coinsEarned, 'order_delivered', orderId);
         }
@@ -1738,6 +1769,249 @@ function dbCoinTxToCoinTransaction(row: DbCoinTransaction): CoinTransaction {
     note: row.note ?? undefined,
     createdAt: toIso(row.created_at),
   };
+}
+
+export interface CoinRewardProduct {
+  productCode: string;
+  productName: string;
+  imageUrl?: string;
+  coinCost: number;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface CoinProductRedemption {
+  id: string;
+  userId: string;
+  customerName: string;
+  email: string;
+  phone: string;
+  productCode: string;
+  productName: string;
+  coinCost: number;
+  status: 'pending' | 'fulfilled' | 'cancelled';
+  createdAt: string;
+  handledAt?: string;
+}
+
+function dbCoinRewardToProduct(row: {
+  product_code: string;
+  product_name: string;
+  image_url: string | null;
+  coin_cost: number;
+  is_active: boolean;
+  updated_at: Date | string;
+}): CoinRewardProduct {
+  return {
+    productCode: row.product_code,
+    productName: row.product_name,
+    imageUrl: row.image_url ?? undefined,
+    coinCost: Number(row.coin_cost),
+    active: row.is_active,
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+/** Coin redemption offers, including inactive rows for admin management. */
+export async function getCoinRewardProducts(includeInactive = false): Promise<CoinRewardProduct[]> {
+  const sql = getUnpooledClient();
+  const rows = await sql`
+    SELECT product_code, product_name, image_url, coin_cost, is_active, updated_at
+    FROM coin_reward_products
+    WHERE (${includeInactive}::boolean OR is_active = TRUE)
+    ORDER BY is_active DESC, product_name ASC
+  `;
+  return (rows as Parameters<typeof dbCoinRewardToProduct>[0][]).map(dbCoinRewardToProduct);
+}
+
+/** Add or refresh a product's coin price and make it redeemable. */
+export async function saveCoinRewardProduct(product: {
+  productCode: string;
+  productName: string;
+  imageUrl?: string;
+  coinCost: number;
+}): Promise<void> {
+  const sql = getClient();
+  await sql`
+    INSERT INTO coin_reward_products (product_code, product_name, image_url, coin_cost, is_active, updated_at)
+    VALUES (${product.productCode}, ${product.productName}, ${product.imageUrl ?? null}, ${product.coinCost}, TRUE, CURRENT_TIMESTAMP)
+    ON CONFLICT (product_code) DO UPDATE SET
+      product_name = EXCLUDED.product_name,
+      image_url = EXCLUDED.image_url,
+      coin_cost = EXCLUDED.coin_cost,
+      is_active = TRUE,
+      updated_at = CURRENT_TIMESTAMP
+  `;
+}
+
+/** Update an offer's coin price and/or make it available or unavailable. */
+export async function updateCoinRewardProduct(
+  productCode: string,
+  values: { coinCost?: number; active?: boolean },
+): Promise<boolean> {
+  const sql = getClient();
+  const rows = await sql`
+    UPDATE coin_reward_products
+    SET coin_cost = COALESCE(${values.coinCost ?? null}, coin_cost),
+        is_active = COALESCE(${values.active ?? null}, is_active),
+        updated_at = CURRENT_TIMESTAMP
+    WHERE product_code = ${productCode}
+    RETURNING product_code
+  `;
+  return rows.length > 0;
+}
+
+/** Debit the selected offer and create its fulfillment request in one statement. */
+export async function createCoinProductRedemption(
+  userId: string,
+  productCode: string,
+  expectedCoinCost: number,
+): Promise<{ id: string; coinCost: number; balance: number } | null> {
+  const sql = getClient();
+  const rows = await sql`
+    WITH reward AS (
+      SELECT product_code, product_name, coin_cost
+      FROM coin_reward_products
+      WHERE product_code = ${productCode}
+        AND coin_cost = ${expectedCoinCost}
+        AND is_active = TRUE
+      FOR SHARE
+    ),
+    debit AS (
+      UPDATE users
+      SET coin_balance = coin_balance - (SELECT coin_cost FROM reward)
+      WHERE id = ${userId}
+        AND EXISTS (SELECT 1 FROM reward)
+        AND coin_balance >= (SELECT coin_cost FROM reward)
+      RETURNING id, coin_balance, (SELECT coin_cost FROM reward) AS coin_cost
+    ),
+    redemption AS (
+      INSERT INTO coin_redemptions (user_id, product_code, product_name, coin_cost)
+      SELECT ${userId}, reward.product_code, reward.product_name, reward.coin_cost
+      FROM reward JOIN debit ON TRUE
+      RETURNING id, user_id, product_code, product_name, coin_cost
+    ),
+    ledger AS (
+      INSERT INTO coin_transactions (user_id, amount, reason, note)
+      SELECT user_id, -coin_cost, 'product_redemption', 'Redeemed: ' || product_name
+      FROM redemption
+      RETURNING user_id
+    )
+    SELECT redemption.id, redemption.coin_cost, debit.coin_balance
+    FROM redemption
+    JOIN ledger ON ledger.user_id = redemption.user_id
+    JOIN debit ON debit.id = redemption.user_id
+  `;
+  if (rows.length === 0) return null;
+  return {
+    id: rows[0].id as string,
+    coinCost: Number(rows[0].coin_cost),
+    balance: Number(rows[0].coin_balance),
+  };
+}
+
+/** List customer redemption requests for the admin fulfillment screen. */
+export async function getCoinProductRedemptions(limit = 200): Promise<CoinProductRedemption[]> {
+  const sql = getUnpooledClient();
+  const rows = await sql`
+    SELECT r.id, r.user_id, u.name AS customer_name, u.email, u.phone,
+           r.product_code, r.product_name, r.coin_cost, r.status, r.created_at, r.handled_at
+    FROM coin_redemptions r
+    JOIN users u ON u.id = r.user_id
+    ORDER BY (r.status = 'pending') DESC, r.created_at DESC
+    LIMIT ${limit}
+  `;
+  return (rows as {
+    id: string;
+    user_id: string;
+    customer_name: string;
+    email: string;
+    phone: string;
+    product_code: string;
+    product_name: string;
+    coin_cost: number;
+    status: CoinProductRedemption['status'];
+    created_at: Date | string;
+    handled_at: Date | string | null;
+  }[]).map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    customerName: row.customer_name,
+    email: row.email,
+    phone: row.phone,
+    productCode: row.product_code,
+    productName: row.product_name,
+    coinCost: Number(row.coin_cost),
+    status: row.status,
+    createdAt: toIso(row.created_at),
+    handledAt: row.handled_at ? toIso(row.handled_at) : undefined,
+  }));
+}
+
+/** Redemption history for the authenticated customer. */
+export async function getCoinProductRedemptionsForUser(userId: string, limit = 50): Promise<
+  Pick<CoinProductRedemption, 'id' | 'productCode' | 'productName' | 'coinCost' | 'status' | 'createdAt' | 'handledAt'>[]
+> {
+  const sql = getUnpooledClient();
+  const rows = await sql`
+    SELECT r.id, r.product_code, r.product_name, r.coin_cost, r.status, r.created_at, r.handled_at
+    FROM coin_redemptions r
+    WHERE r.user_id = ${userId}
+    ORDER BY r.created_at DESC
+    LIMIT ${limit}
+  `;
+  return (rows as {
+    id: string;
+    product_code: string;
+    product_name: string;
+    coin_cost: number;
+    status: CoinProductRedemption['status'];
+    created_at: Date | string;
+    handled_at: Date | string | null;
+  }[]).map((row) => ({
+    id: row.id,
+    productCode: row.product_code,
+    productName: row.product_name,
+    coinCost: Number(row.coin_cost),
+    status: row.status,
+    createdAt: toIso(row.created_at),
+    handledAt: row.handled_at ? toIso(row.handled_at) : undefined,
+  }));
+}
+
+/**
+ * Fulfill a pending redemption or cancel it and refund its coins atomically.
+ * The pending-state guard prevents duplicate fulfillment and duplicate refunds.
+ */
+export async function updateCoinProductRedemption(
+  redemptionId: string,
+  status: 'fulfilled' | 'cancelled',
+  adminUserId: string,
+): Promise<boolean> {
+  const sql = getClient();
+  const rows = await sql`
+    WITH changed AS (
+      UPDATE coin_redemptions
+      SET status = ${status}, handled_at = CURRENT_TIMESTAMP, handled_by = ${adminUserId}
+      WHERE id = ${redemptionId} AND status = 'pending'
+      RETURNING id, user_id, product_name, coin_cost
+    ),
+    refund AS (
+      UPDATE users
+      SET coin_balance = coin_balance + changed.coin_cost
+      FROM changed
+      WHERE users.id = changed.user_id AND ${status} = 'cancelled'
+      RETURNING users.id, changed.product_name, changed.coin_cost
+    ),
+    ledger AS (
+      INSERT INTO coin_transactions (user_id, amount, reason, note)
+      SELECT id, coin_cost, 'redemption_refund', 'Cancelled product redemption: ' || product_name
+      FROM refund
+      RETURNING user_id
+    )
+    SELECT changed.id FROM changed
+  `;
+  return rows.length > 0;
 }
 
 /** True when a query failed because coin_transactions.note doesn't exist yet (migration 023 not run). */

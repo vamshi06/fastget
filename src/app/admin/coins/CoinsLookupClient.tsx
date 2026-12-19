@@ -20,6 +20,7 @@ interface CoinsLookupClientProps {
 const REASON_LABELS: Record<CoinTransaction['reason'], string> = {
   order_delivered: 'Order delivered',
   redemption: 'Redeemed at checkout',
+  product_redemption: 'Redeemed a product',
   redemption_refund: 'Redemption refunded',
   admin_adjustment: 'Admin adjustment',
 };

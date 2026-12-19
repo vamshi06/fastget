@@ -93,10 +93,7 @@ const CartContext = createContext<
       getLineTotal: (item: CartItem) => number;
       getLineBreakdown: (item: CartItem) => LineBreakdown;
       coinBalance: number;
-      redeemCoins: boolean;
-      setRedeemCoins: (value: boolean) => void;
-      coinsToRedeem: number;
-      setCoinsToRedeem: (value: number) => void;
+      refreshCoinBalance: () => void;
     }
   | undefined
 >(undefined);
@@ -257,12 +254,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // in, so it happens once per login rather than on every render/cart change.
   const mergedForUserIdRef = useRef<string | null>(null);
 
-  // Coin redemption choice lives here (not on the cart/checkout pages) so it
-  // carries over when a customer checks "Use coins" on the cart page and then
-  // continues to checkout - they shouldn't have to make the same choice twice.
+  // The balance is displayed in the header and refreshed after successful orders.
   const [coinBalance, setCoinBalance] = useState(0);
-  const [redeemCoins, setRedeemCoins] = useState(false);
-  const [coinsToRedeem, setCoinsToRedeem] = useState(0);
 
   const refreshCoinBalance = useCallback(() => {
     fetch('/api/coins/balance', { cache: 'no-store' })
@@ -276,8 +269,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!currentUser) {
       setCoinBalance(0);
-      setRedeemCoins(false);
-      setCoinsToRedeem(0);
       return;
     }
     refreshCoinBalance();
@@ -406,13 +397,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'UPDATE_QUANTITY', payload: { productId, quantity } });
   }, []);
 
-  // Also called after a successful order, which may have spent coins - re-fetch
-  // the balance, or the next order is priced against a stale one and rejected
-  // by the server's total check.
+  // Also called after a successful order so the header reflects newly earned coins.
   const clearCart = useCallback(() => {
     dispatch({ type: 'CLEAR_CART' });
-    setRedeemCoins(false);
-    setCoinsToRedeem(0);
     if (currentUser) refreshCoinBalance();
   }, [currentUser, refreshCoinBalance]);
 
@@ -497,10 +484,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         getLineTotal,
         getLineBreakdown,
         coinBalance,
-        redeemCoins,
-        setRedeemCoins,
-        coinsToRedeem,
-        setCoinsToRedeem,
+        refreshCoinBalance,
       }}
     >
       {children}
@@ -531,10 +515,7 @@ const EMPTY_CART = {
     total: item.product.price * item.quantity,
   }),
   coinBalance: 0,
-  redeemCoins: false,
-  setRedeemCoins: () => {},
-  coinsToRedeem: 0,
-  setCoinsToRedeem: () => {},
+  refreshCoinBalance: () => {},
 };
 
 export function useCart() {

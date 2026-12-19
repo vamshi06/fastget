@@ -1,6 +1,6 @@
 import { OrderItem } from '@/types';
 import { getTrustedPricingInfo } from '@/lib/products';
-import { getCoinBalance, hasUserOrderedBefore } from '@/lib/db';
+import { hasUserOrderedBefore } from '@/lib/db';
 import { logger } from '@/lib/logger';
 
 /**
@@ -40,9 +40,7 @@ export interface PricedOrder {
   convenienceFee: number; // rupees
   discount: number; // rupees, kept for legacy order compatibility (0 for new orders)
   firstOrderCashbackEligible: boolean;
-  total: number; // rupees, after coin redemption
-  coinsRedeemed: number; // coins actually applied (may be less than requested)
-  coinDiscount: number; // rupees, 1 coin = ₹1
+  total: number; // rupees
 }
 
 export type PriceResult =
@@ -57,15 +55,12 @@ export type PriceResult =
  * @param clientTotal   optional total the client computed - if it disagrees with
  *                      the server total the order is rejected (tampered or stale
  *                      cart), so a customer is never charged a price they didn't see
- * @param userId        logged-in user redeeming coins - coins never apply to guest orders
- * @param coinsToRedeem coins the client asked to redeem; clamped server-side to the
- *                       user's actual balance and to the order total, never trusted as-is
+ * @param userId        logged-in user, used for first-order eligibility
  */
 export async function priceOrderFromCatalog(
   rawItems: unknown,
   clientTotal?: number,
   userId?: string,
-  coinsToRedeem?: number,
 ): Promise<PriceResult> {
   if (!Array.isArray(rawItems) || rawItems.length === 0) {
     return { ok: false, status: 400, error: 'Cart is empty' };
@@ -171,19 +166,7 @@ export async function priceOrderFromCatalog(
   }
   const discount = 0;
 
-  // Coins never apply to guest (unattributed) orders - there's no stable
-  // identity to hold a balance against. Balance is always re-fetched from the
-  // DB here; a client-supplied balance is never trusted.
-  let coinsRedeemed = 0;
-  if (userId && typeof coinsToRedeem === 'number' && coinsToRedeem > 0) {
-    if (!Number.isInteger(coinsToRedeem)) {
-      return { ok: false, status: 400, error: 'Invalid coin redemption amount' };
-    }
-    const balance = await getCoinBalance(userId);
-    coinsRedeemed = Math.min(coinsToRedeem, balance, preDiscountTotal);
-  }
-  const coinDiscount = coinsRedeemed; // 1 coin = ₹1
-  const total = preDiscountTotal - coinDiscount;
+  const total = preDiscountTotal;
 
   if (typeof clientTotal === 'number' && Math.round(clientTotal) !== total) {
     logger.warn('Pricing', 'Client total mismatch - rejecting order', {
@@ -199,6 +182,6 @@ export async function priceOrderFromCatalog(
 
   return {
     ok: true,
-    priced: { items, subtotal, convenienceFee, discount, firstOrderCashbackEligible, total, coinsRedeemed, coinDiscount },
+    priced: { items, subtotal, convenienceFee, discount, firstOrderCashbackEligible, total },
   };
 }
